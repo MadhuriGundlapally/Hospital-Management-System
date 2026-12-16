@@ -9,6 +9,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, default: 'patient', required: true },
     specialty: { type: String, trim: true, maxlength: 100 },
+    isActive: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

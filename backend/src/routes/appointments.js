@@ -23,7 +23,7 @@ router.post(
   ],
   validate,
   asyncHandler(async (req, res) => {
-    const doctor = await User.findOne({ _id: req.body.doctorId, role: 'doctor' });
+    const doctor = await User.findOne({ _id: req.body.doctorId, role: 'doctor', isActive: { $ne: false } });
     if (!doctor) return res.status(404).json({ error: 'Doctor not found' });
     const patient = await Patient.findOne({ user: req.user._id });
     if (!patient) return res.status(404).json({ error: 'Patient profile not found' });

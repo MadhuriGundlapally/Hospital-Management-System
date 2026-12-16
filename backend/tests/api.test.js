@@ -108,6 +108,61 @@ describe('role-based authorization', () => {
     expect((await request(app).get('/api/users/doctors').set(auth(p))).body).toHaveLength(1);
   });
 
+  test('doctor management is admin-only and returns safe searchable doctor records', async () => {
+    const patient = await registerPatient('Ann', 'ann@x.com');
+    const doctorToken = await makeStaff('doctor', 'doc@x.com', 'Dr Doc');
+    const adminToken = await makeStaff('admin', 'admin@x.com');
+    const doctor = await User.findOne({ email: 'doc@x.com' });
+
+    expect((await request(app).get('/api/users/doctors/management').set(auth(patient))).status).toBe(403);
+    expect((await request(app).get('/api/users/doctors/management').set(auth(doctorToken))).status).toBe(403);
+
+    const result = await request(app).get('/api/users/doctors/management?q=cardio').set(auth(adminToken));
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual([expect.objectContaining({
+      id: doctor.id, name: 'Dr Doc', email: 'doc@x.com', specialty: 'Cardiology', isActive: true,
+    })]);
+    expect(result.body[0].passwordHash).toBeUndefined();
+    expect((await request(app).get('/api/users/doctors/management?q=not-a-match').set(auth(adminToken))).body).toEqual([]);
+  });
+
+  test('admin can edit and toggle doctor status; invalid requests are rejected', async () => {
+    const patient = await registerPatient('Ann', 'ann@x.com');
+    const doctorToken = await makeStaff('doctor', 'doc@x.com');
+    const adminToken = await makeStaff('admin', 'admin@x.com');
+    const doctor = await User.findOne({ email: 'doc@x.com' });
+    const url = `/api/users/doctors/${doctor.id}`;
+
+    expect((await request(app).patch(url).set(auth(patient)).send({ name: 'Dr Updated' })).status).toBe(403);
+    expect((await request(app).patch(url).set(auth(doctorToken)).send({ name: 'Dr Updated' })).status).toBe(403);
+    expect((await request(app).patch(url).set(auth(adminToken)).send({ name: 'x' })).status).toBe(400);
+
+    const updated = await request(app).patch(url).set(auth(adminToken)).send({ name: 'Dr Updated', specialty: 'Neurology' });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({ name: 'Dr Updated', specialty: 'Neurology', email: 'doc@x.com' });
+    expect(updated.body.passwordHash).toBeUndefined();
+
+    const appointment = await request(app).post('/api/appointments').set(auth(patient)).send({
+      doctorId: doctor.id, scheduledAt: future(), reason: 'Existing consultation',
+    });
+    expect(appointment.status).toBe(201);
+    expect((await request(app).patch(`${url}/status`).set(auth(doctorToken)).send({ isActive: false })).status).toBe(403);
+    expect((await request(app).patch(`${url}/status`).set(auth(adminToken)).send({ isActive: 'unknown' })).status).toBe(400);
+
+    const deactivated = await request(app).patch(`${url}/status`).set(auth(adminToken)).send({ isActive: false });
+    expect(deactivated.status).toBe(200);
+    expect(deactivated.body.isActive).toBe(false);
+    expect((await request(app).get('/api/users/doctors').set(auth(patient))).body).toEqual([]);
+    expect((await request(app).get('/api/appointments').set(auth(patient))).body).toHaveLength(1);
+    expect((await request(app).post('/api/appointments').set(auth(patient)).send({
+      doctorId: doctor.id, scheduledAt: future(), reason: 'Checkup',
+    })).status).toBe(404);
+
+    const reactivated = await request(app).patch(`${url}/status`).set(auth(adminToken)).send({ isActive: true });
+    expect(reactivated.body.isActive).toBe(true);
+    expect((await request(app).get('/api/users/doctors').set(auth(patient))).body).toHaveLength(1);
+  });
+
   test('only doctors add notes; patients see them', async () => {
     const p = await registerPatient('Ann', 'ann@x.com');
     const d = await makeStaff('doctor', 'doc@x.com');

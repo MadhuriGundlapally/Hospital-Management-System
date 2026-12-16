@@ -22,6 +22,7 @@ Public registration always creates a **patient**; staff accounts are created by 
 ## API
 `POST /api/auth/register` · `POST /api/auth/login` · `GET /api/auth/me`
 `GET /api/users/doctors` · `POST /api/users` (admin)
+`GET /api/users/doctors/management?q=...` · `PATCH /api/users/doctors/:id` · `PATCH /api/users/doctors/:id/status` (admin)
 `GET /api/patients` · `GET /api/patients/me` · `GET|PUT|DELETE /api/patients/:id` · `POST /api/patients/:id/notes`
 `POST /api/appointments` · `GET /api/appointments` · `PATCH /api/appointments/:id/status`
 

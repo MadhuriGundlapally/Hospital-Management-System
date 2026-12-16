@@ -185,7 +185,7 @@ function Patients({ user }) {
   );
 }
 
-function AddStaff() {
+function AddStaff({ onCreated }) {
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "doctor", specialty: "" });
   const [error, run] = useAsync();
   const [done, setDone] = useState("");
@@ -193,7 +193,7 @@ function AddStaff() {
   return (
     <section>
       <h2>Add staff</h2>
-      <form className="grid" onSubmit={(e) => { e.preventDefault(); setDone(""); run(async () => { const u = await api.createStaff(form); setDone(`Created ${u.role} ${u.name}`); setForm({ ...form, name: "", email: "", password: "", specialty: "" }); }); }}>
+      <form className="grid" onSubmit={(e) => { e.preventDefault(); setDone(""); run(async () => { const u = await api.createStaff(form); setDone(`Created ${u.role} ${u.name}`); setForm({ ...form, name: "", email: "", password: "", specialty: "" }); onCreated?.(u); }); }}>
         <label>Name<input required value={form.name} onChange={set("name")} /></label>
         <label>Email<input required type="email" value={form.email} onChange={set("email")} /></label>
         <label>Temporary password<input required type="password" minLength={8} value={form.password} onChange={set("password")} /></label>
@@ -207,10 +207,155 @@ function AddStaff() {
   );
 }
 
+function DoctorManagement({ revision }) {
+  const [query, setQuery] = useState("");
+  const [doctors, setDoctors] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [savingId, setSavingId] = useState("");
+  const [editingId, setEditingId] = useState("");
+  const [form, setForm] = useState({ name: "", specialty: "" });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setDoctors(await api.managedDoctors(query));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [query]);
+
+  useEffect(() => { load(); }, [load, revision]);
+
+  const startEditing = (doctor) => {
+    setSuccess("");
+    setError("");
+    setEditingId(doctor.id);
+    setForm({ name: doctor.name, specialty: doctor.specialty || "" });
+  };
+
+  const saveDoctor = async (e) => {
+    e.preventDefault();
+    const doctor = doctors.find((item) => item.id === editingId);
+    if (!doctor) return;
+    setSavingId(doctor.id);
+    setError("");
+    setSuccess("");
+    try {
+      await api.updateDoctor(doctor.id, form);
+      setSuccess(`Updated ${form.name}.`);
+      setEditingId("");
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  const changeStatus = async (doctor) => {
+    const nextActive = !doctor.isActive;
+    if (!nextActive && !window.confirm(`Deactivate ${doctor.name}? Existing appointments and clinical records will be preserved.`)) return;
+    setSavingId(doctor.id);
+    setError("");
+    setSuccess("");
+    try {
+      const updated = await api.setDoctorActive(doctor.id, nextActive);
+      setSuccess(`${updated.name} is now ${updated.isActive ? "active" : "inactive"}.`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId("");
+    }
+  };
+
+  return (
+    <section className="doctor-management" aria-busy={loading}>
+      <div className="section-heading">
+        <div>
+          <h2>Doctor management</h2>
+          <p className="muted">Manage doctor profiles and appointment availability.</p>
+        </div>
+        <label className="doctor-search">Search doctors
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Name or specialty"
+            aria-label="Search doctors by name or specialty"
+          />
+        </label>
+      </div>
+      {success && <p className="success-message" role="status" aria-live="polite">{success}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      {loading ? (
+        <p className="muted loading-message" role="status" aria-live="polite">Loading doctors…</p>
+      ) : doctors.length === 0 ? (
+        <p className="muted empty-state">No doctors found.</p>
+      ) : (
+        <ul className="doctor-directory">
+          {doctors.map((doctor) => (
+            <li className="doctor-card" key={doctor.id}>
+              {editingId === doctor.id ? (
+                <form className="doctor-edit-form" onSubmit={saveDoctor}>
+                  <label>Name
+                    <input required minLength={2} maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                  </label>
+                  <label>Specialty
+                    <input maxLength={100} value={form.specialty} onChange={(e) => setForm({ ...form, specialty: e.target.value })} />
+                  </label>
+                  <p className="doctor-email"><span>Email</span>{doctor.email}</p>
+                  <p className="doctor-state"><span>Status</span><span className={`doctor-status ${doctor.isActive ? "active" : "inactive"}`}>{doctor.isActive ? "Active" : "Inactive"}</span></p>
+                  <div className="doctor-actions">
+                    <button className="primary" disabled={savingId === doctor.id}>{savingId === doctor.id ? "Saving…" : "Save changes"}</button>
+                    <button type="button" className="ghost" onClick={() => setEditingId("")}>Cancel</button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="doctor-details">
+                    <h3>{doctor.name}</h3>
+                    <p className="doctor-email"><span>Email</span><a href={`mailto:${doctor.email}`}>{doctor.email}</a></p>
+                    <p className="doctor-specialty"><span>Specialty</span>{doctor.specialty || "Not specified"}</p>
+                    <p className="doctor-state">
+                      <span>Status</span>
+                      <span className={`doctor-status ${doctor.isActive ? "active" : "inactive"}`}>
+                        <span className="status-dot" aria-hidden="true" />
+                        {doctor.isActive ? "Active" : "Inactive"}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="doctor-actions">
+                    <button type="button" onClick={() => startEditing(doctor)} aria-label={`Edit ${doctor.name}`}>Edit</button>
+                    <button
+                      type="button"
+                      className={doctor.isActive ? "danger-button" : "primary"}
+                      disabled={savingId === doctor.id}
+                      onClick={() => changeStatus(doctor)}
+                    >
+                      {savingId === doctor.id ? "Updating…" : doctor.isActive ? "Deactivate" : "Reactivate"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Dashboard({ user, onLogout }) {
   const [items, setItems] = useState([]);
   const [record, setRecord] = useState(null);
   const [tab, setTab] = useState("appointments");
+  const [doctorRevision, setDoctorRevision] = useState(0);
   const [error, run] = useAsync();
 
   const reload = useCallback(() => run(async () => setItems(await api.appointments())), [run]);
@@ -220,7 +365,7 @@ function Dashboard({ user, onLogout }) {
   const tabs = [["appointments", "Appointments"]];
   if (user.role === "patient") tabs.push(["record", "My record"]);
   if (user.role !== "patient") tabs.push(["patients", "Patients"]);
-  if (user.role === "admin") tabs.push(["staff", "Staff"]);
+  if (user.role === "admin") tabs.push(["doctors", "Doctor management"], ["staff", "Add staff"]);
 
   return (
     <main>
@@ -240,7 +385,8 @@ function Dashboard({ user, onLogout }) {
       )}
       {tab === "record" && record && <RecordView patient={record} canWrite={false} />}
       {tab === "patients" && <Patients user={user} />}
-      {tab === "staff" && <AddStaff />}
+      {tab === "doctors" && user.role === "admin" && <DoctorManagement revision={doctorRevision} />}
+      {tab === "staff" && user.role === "admin" && <AddStaff onCreated={(created) => { if (created.role === "doctor") setDoctorRevision((value) => value + 1); }} />}
     </main>
   );
 }
